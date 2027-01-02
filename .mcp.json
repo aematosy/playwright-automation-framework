@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "--no-install",
+        "playwright",
+        "mcp",
+        "--headless",
+        "--isolated",
+        "--caps=network,storage,testing"
+      ]
+    },
+    "playwright-test": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["--no-install", "playwright", "run-test-mcp-server", "--headless"]
+    }
+  }
+}
