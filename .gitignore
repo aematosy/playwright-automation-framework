@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Secrets and sessions
+.env
+.env.*
+!.env.example
+.auth/
+*.pem
+*.key
+
+# Test results and reports
+reports/
+test-results/
+playwright-report/
+blob-report/
+allure-results/
+allure-report/
+coverage/
+
+# Recordings and agent plans: they may contain private data
+recordings/
+plans/
+
+# Playwright tools and local agent settings
+.playwright-mcp/
+.playwright-cli/
+.claude/settings.local.json
+
+# Visual baselines: only the Linux ones from CI are valid
+tests/*/capturas/*-darwin/
+tests/*/capturas/*-win32/
+
+# Native application binaries
+apps/
+*.apk
+*.ipa
+
+# Logs, caches and temporary files
+*.log
+*.tmp
+*.tsbuildinfo
+.eslintcache
+.prev-*
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
