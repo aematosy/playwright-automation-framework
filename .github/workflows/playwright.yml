@@ -1,0 +1,208 @@
+name: Playwright Tests
+
+on:
+  push: { branches: [main] }
+  pull_request:
+  # Cada noche. La hora es UTC: 07:17 son las 02:17 en Peru. Fuera de la hora en punto hay menos espera.
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+    inputs:
+      site: { description: 'Sitio (vacio = todos)', default: '' }
+      env: { description: 'Ambiente (vacio = el base de cada sitio)', default: '' }
+      grep: { description: 'Filtro por etiqueta o nombre (ej. @smoke)', default: '' }
+      capturas:
+        { description: 'Generar las capturas de referencia para revisarlas', type: boolean, default: false }
+      nightly: { description: 'Guardar en el historial nocturno y avisar', type: boolean, default: false }
+
+permissions:
+  contents: read
+
+concurrency:
+  # El evento separa la nocturna de los push: ninguna cancela a la otra mientras espera.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Los valores que escribe una persona llegan a los comandos solo como variables de entorno,
+# nunca con ${{ }} dentro de `run`: ahi se ejecutarian como codigo.
+jobs:
+  quality:
+    name: Calidad
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run flow:check
+      - name: Calcular los jobs de test
+        id: matrix
+        env:
+          SITE_INPUT: ${{ inputs.site }}
+          ENV_INPUT: ${{ inputs.env }}
+        run: |
+          matrix=$(node scripts/ci-matrix.mjs "$SITE_INPUT" "$ENV_INPUT")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: ${{ matrix.site }} (${{ matrix.project }})
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.quality.outputs.matrix) }}
+    env:
+      SITE: ${{ matrix.site }}
+      ENV: ${{ matrix.env }}
+      PROJECT: ${{ matrix.project }}
+      PERFORMANCE: ${{ matrix.project == 'performance' }}
+      INSTALL_BROWSERS: ${{ matrix.browsers }}
+      GREP: ${{ inputs.capturas && '@visual' || inputs.grep }}
+      CAPTURAS: ${{ inputs.capturas && 'changed' || '' }}
+      # Opcionales y propios de cada sitio y ambiente, ej. SAUCEDEMO_STAGING_APP_PASSWORD.
+      # Si faltan se usan los archivos de env/
+      APP_USERNAME: ${{ secrets[format('{0}_APP_USERNAME', matrix.secrets)] }}
+      APP_PASSWORD: ${{ secrets[format('{0}_APP_PASSWORD', matrix.secrets)] }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      # Para cualquier otra variable: un secreto <SITIO>[_<AMBIENTE>]_DOTENV con lineas CLAVE=valor.
+      - name: Cargar variables secretas
+        env:
+          DOTENV: ${{ secrets[format('{0}_DOTENV', matrix.secrets)] }}
+        run: node scripts/ci-dotenv.mjs
+      - name: Comprobar que el sitio responde
+        run: node scripts/check-site.mjs "$PROJECT"
+      - name: Instalar navegadores
+        # Normalmente tarda menos de 3 minutos. Cada intento se corta a los 3 y se repite.
+        timeout-minutes: 20
+        if: matrix.browsers != ''
+        # Sin comillas a proposito: INSTALL_BROWSERS es una lista separada por espacios que genera ci-matrix.mjs
+        run: scripts/ci-install.sh $INSTALL_BROWSERS
+      - name: Ejecutar tests
+        env:
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: ${{ matrix.site }}-${{ matrix.project }}.zip
+        # Con filtro, un proyecto puede quedarse sin tests; el job de reporte exige que haya alguno en total.
+        run: npx playwright test --project="$PROJECT" --add-reporter=blob ${GREP:+--grep "$GREP" --pass-with-no-tests} ${CAPTURAS:+--update-snapshots=$CAPTURAS}
+      - name: Comprobar que las capturas son estables
+        if: inputs.capturas && matrix.project == 'chromium'
+        run: npx playwright test --project=chromium --grep @visual --pass-with-no-tests --repeat-each=10 --retries=0 --output=estabilidad
+      # Se descargan, se revisan y se suben con un commit: el workflow nunca las acepta.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && inputs.capturas }}
+        with:
+          name: capturas-${{ matrix.site }}-${{ matrix.project }}
+          path: tests/${{ matrix.site }}/capturas
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: blob-${{ matrix.site }}-${{ matrix.project }}
+          path: blob-report
+          if-no-files-found: ignore
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: evidencias-${{ matrix.site }}-${{ matrix.project }}
+          path: |
+            reports
+            estabilidad
+          if-no-files-found: ignore
+          retention-days: 14
+
+  report:
+    name: Reporte unificado
+    needs: [quality, test]
+    if: ${{ !cancelled() && needs.quality.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with: { pattern: blob-*, path: blobs, merge-multiple: true }
+      - run: npm run report:merge -- blobs
+      # Tendencia de Allure: solo la guarda main, y los PR la leen sin modificarla.
+      - uses: actions/cache/restore@v6
+        with:
+          path: tendencia
+          key: allure-tendencia-${{ github.run_id }}
+          restore-keys: allure-tendencia-
+      - run: npm run report:allure:generate
+        env: { ALLURE_HISTORY: tendencia }
+      - uses: actions/cache/save@v6
+        # Una ejecucion con filtro o de un solo sitio daria un salto falso en la tendencia.
+        if: github.ref == 'refs/heads/main' && !inputs.site && !inputs.env && !inputs.grep && !inputs.capturas
+        with:
+          path: tendencia
+          key: allure-tendencia-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reporte-unificado
+          path: |
+            reports
+            !reports/*/allure-results
+          retention-days: 14
+
+  nightly:
+    name: Historial nocturno
+    needs: [quality, test, report]
+    # Tambien cuando algo fallo antes: una noche sin resultados debe avisar.
+    # Solo ejecuciones completas de main: un filtro haria parecer que faltan tests.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' ||
+      (inputs.nightly && !inputs.site && !inputs.env && !inputs.grep && !inputs.capturas)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # leer el historial de la noche anterior
+      issues: write # abrir, actualizar y cerrar la incidencia
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc }
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with: { name: reporte-unificado, path: reporte }
+      - name: Recuperar el historial anterior
+        shell: bash # con pipefail: un error de la API no debe parecer que es la primera noche
+        # Solo de main y de este repositorio: un fork podria subir un artefacto con el mismo nombre.
+        run: |
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=historial-nocturno&per_page=100" --jq '
+            .artifacts[] | select(.expired | not)
+            | select(.workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)
+            | "\(.created_at) \(.id)"' | sort | tail -n 1 | cut -d ' ' -f 2)
+          mkdir -p anterior
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > anterior.zip
+            unzip -q anterior.zip -d anterior
+          else
+            echo "Primera noche: todavia no hay historial"
+          fi
+      - name: Actualizar el historial
+        env:
+          MATRIX: ${{ needs.quality.outputs.matrix }}
+        run: node scripts/history.mjs anterior/historial.json reporte salida
+      - uses: actions/upload-artifact@v7
+        with:
+          name: historial-nocturno
+          path: salida
+          retention-days: 90
+          overwrite: true
+      - name: Avisar
+        run: node scripts/nightly-issue.mjs salida
