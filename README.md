@@ -12,7 +12,7 @@
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-One framework to test many applications: **Web**, **API**, **mobile**, **native apps** and **performance**, all in TypeScript and with the same reports. Each application brings its own pages, services, data and tests; the core is shared. And it does not stop at green: **it proves that your tests detect errors**.
+One framework to test many applications: **Web**, **API**, **mobile**, **native apps** and **performance**, all in TypeScript and with the same reports. Each application brings its own pages, services, data and tests; the core is shared. Its **AI agents** explore the application in a real browser through the **Playwright MCP**, then write and review the tests of the plan you approve. And it does not stop at green: **it proves that your tests detect errors**.
 
 <p align="center">
   <img src="docs/images/purchase.gif" alt="The same purchase test on desktop Chrome and on an emulated iPhone, with the line of code that runs at each step" width="100%">
@@ -420,7 +420,7 @@ The [Model Context Protocol](https://modelcontextprotocol.io) gives the agents a
 SITE=saucedemo claude
 ```
 
-The agents are optional, and their work goes through the same [quality checks](#test-quality) as any other test.
+The agents' work goes through the same [quality checks](#test-quality) as any other test.
 
 [Approval of plans, repairs, PR reviews and recordings in detail](docs/AGENTS.md).
 

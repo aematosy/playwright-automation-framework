@@ -12,7 +12,7 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
-Un solo framework para probar muchas aplicaciones: **Web**, **API**, **móvil**, **apps nativas** y **rendimiento**, todo en TypeScript y con los mismos reportes. Cada aplicación aporta sus páginas, servicios, datos y tests; el núcleo es común. Y no se conforma con el verde: **demuestra que tus tests detectan errores**.
+Un solo framework para probar muchas aplicaciones: **Web**, **API**, **móvil**, **apps nativas** y **rendimiento**, todo en TypeScript y con los mismos reportes. Cada aplicación aporta sus páginas, servicios, datos y tests; el núcleo es común. Sus **agentes de IA** exploran la aplicación en un navegador real con el **MCP de Playwright**, y escriben y revisan los tests del plan que tú apruebas. Y no se conforma con el verde: **demuestra que tus tests detectan errores**.
 
 <p align="center">
   <img src="docs/images/purchase.gif" alt="El mismo test de compra en Chrome de escritorio y en un iPhone emulado, con la línea de código que se ejecuta en cada paso" width="100%">
@@ -420,7 +420,7 @@ El [Model Context Protocol](https://modelcontextprotocol.io) da a los agentes un
 SITE=saucedemo claude
 ```
 
-Los agentes son opcionales, y su trabajo pasa los mismos [controles de calidad](#calidad-de-los-tests) que cualquier otro test.
+El trabajo de los agentes pasa los mismos [controles de calidad](#calidad-de-los-tests) que cualquier otro test.
 
 [Aprobación de planes, reparaciones, revisión de PR y grabaciones en detalle](docs/es/AGENTS.md).
 
